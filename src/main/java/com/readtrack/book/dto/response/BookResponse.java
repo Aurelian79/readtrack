@@ -1,4 +1,4 @@
-package com.readtrack.book.dto;
+package com.readtrack.book.dto.response;
 
 import java.util.UUID;
 

@@ -1,6 +1,6 @@
 package com.readtrack.reading.dto;
 
-import com.readtrack.book.dto.BookResponse;
+import com.readtrack.book.dto.response.BookResponse;
 import com.readtrack.reading.entity.ReadingSessionStatus;
 import com.readtrack.reading.entity.ReadingSource;
 

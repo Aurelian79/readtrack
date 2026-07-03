@@ -1,4 +1,4 @@
-package com.readtrack.book.dto;
+package com.readtrack.book.dto.request;
 
 import jakarta.validation.constraints.Size;
 import lombok.Getter;

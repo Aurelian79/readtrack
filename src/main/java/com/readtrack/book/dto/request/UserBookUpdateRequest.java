@@ -1,4 +1,4 @@
-package com.readtrack.book.dto;
+package com.readtrack.book.dto.request;
 
 import com.readtrack.book.enums.ReadingStatus;
 import jakarta.validation.constraints.Max;

@@ -1,6 +1,11 @@
 package com.readtrack.book.controller;
 
-import com.readtrack.book.dto.*;
+import com.readtrack.book.dto.request.BookRequest;
+import com.readtrack.book.dto.request.UploadBookRequest;
+import com.readtrack.book.dto.request.UserBookUpdateRequest;
+import com.readtrack.book.dto.response.BookResponse;
+import com.readtrack.book.dto.response.UploadBookResponse;
+import com.readtrack.book.dto.response.UserBookResponse;
 import com.readtrack.book.service.BookService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -48,11 +53,11 @@ public class BookController {
     }
 
     @PutMapping("/{bookId}")
-    public ResponseEntity<BookResponse> update(
+    public ResponseEntity<BookResponse> updateBookDetails(
             @PathVariable UUID bookId,
             @Valid @RequestBody BookRequest request
     ) {
-        return ResponseEntity.ok(bookService.update(bookId, request));
+        return ResponseEntity.ok(bookService.updateBookDetails(bookId, request));
     }
 
     @GetMapping("/{bookId}/content")
@@ -63,7 +68,7 @@ public class BookController {
         if (!resource.exists()) {
             throw new IllegalStateException("Stored file not found");
         }
-        String safeFilename = SAFE_FILENAME.matcher(bookFile.getOriginalFilename()).replaceAll("_");
+        String safeFilename =  SAFE_FILENAME.matcher(bookFile.getOriginalFilename()).replaceAll("_");
         String encodedFilename = URLEncoder.encode(safeFilename, StandardCharsets.UTF_8).replace("+", "%20");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + safeFilename + "\"; filename*=UTF-8''" + encodedFilename)
@@ -77,7 +82,7 @@ public class BookController {
     }
 
     @PatchMapping("/{bookId}/me")
-    public ResponseEntity<UserBookResponse> updateMyBook(
+    public ResponseEntity<UserBookResponse> updateUserBookState(
             @PathVariable UUID bookId,
             @Valid @RequestBody UserBookUpdateRequest request
     ) {

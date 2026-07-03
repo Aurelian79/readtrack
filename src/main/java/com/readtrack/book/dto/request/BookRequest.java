@@ -1,4 +1,4 @@
-package com.readtrack.book.dto;
+package com.readtrack.book.dto.request;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;

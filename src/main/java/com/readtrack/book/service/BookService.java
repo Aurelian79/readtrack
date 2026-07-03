@@ -1,12 +1,12 @@
 package com.readtrack.book.service;
 
-import com.readtrack.book.dto.BookRequest;
-import com.readtrack.book.dto.BookResponse;
+import com.readtrack.book.dto.request.BookRequest;
+import com.readtrack.book.dto.response.BookResponse;
 import com.readtrack.book.dto.PdfMetadata;
-import com.readtrack.book.dto.UploadBookRequest;
-import com.readtrack.book.dto.UploadBookResponse;
-import com.readtrack.book.dto.UserBookResponse;
-import com.readtrack.book.dto.UserBookUpdateRequest;
+import com.readtrack.book.dto.request.UploadBookRequest;
+import com.readtrack.book.dto.response.UploadBookResponse;
+import com.readtrack.book.dto.response.UserBookResponse;
+import com.readtrack.book.dto.request.UserBookUpdateRequest;
 import com.readtrack.book.entity.Book;
 import com.readtrack.book.entity.BookFile;
 import com.readtrack.book.entity.UserBook;
@@ -128,7 +128,7 @@ public class BookService {
                         .build()));
     }
 
-    public BookResponse update(UUID bookId, BookRequest request) {
+    public BookResponse updateBookDetails(UUID bookId, BookRequest request) {
         Book book = findOwnedBook(bookId);
         String normalizedIsbn = normalizeProvidedIsbn(request.isbn());
 
@@ -152,11 +152,6 @@ public class BookService {
         return bookMapper.toResponse(bookRepository.save(book));
     }
 
-    public Book findOwnedBook(UUID bookId) {
-        User user = userService.currentUser();
-        return bookRepository.findByUserIdAndBookId(user.getId(), bookId)
-                .orElseThrow(() -> new ResourceNotFoundException("Book not found"));
-    }
 
     public Page<BookResponse> myLibrarySearch(String query, Pageable pageable) {
         User user = userService.currentUser();
@@ -167,6 +162,12 @@ public class BookService {
                 ? bookRepository.findAllByUserId(user.getId(), pageable)
                 : bookRepository.searchByUserId(user.getId(), query, pageable);
         return books.map(bookMapper::toResponse);
+    }
+
+    public Book findOwnedBook(UUID bookId) {
+        User user = userService.currentUser();
+        return bookRepository.findByUserIdAndBookId(user.getId(), bookId)
+                .orElseThrow(() -> new ResourceNotFoundException("Book not found"));
     }
 
     public BookResponse getOwnedBook(UUID bookId) {
@@ -210,6 +211,11 @@ public class BookService {
         return bookMapper.toUserBookResponse(userBook);
     }
 
+    public Book findBook(UUID bookId) {
+        return bookRepository.findById(bookId)
+                .orElseThrow(() -> new ResourceNotFoundException("Book not found"));
+    }
+
     public void deleteMyBook(UUID bookId) {
         User user = userService.currentUser();
         if (userBookRepository.findByUserIdAndBookId(user.getId(), bookId).isEmpty()) {
@@ -224,10 +230,6 @@ public class BookService {
         }
     }
 
-    public Book findBook(UUID bookId) {
-        return bookRepository.findById(bookId)
-                .orElseThrow(() -> new ResourceNotFoundException("Book not found"));
-    }
 
     private void deleteBookAndFile(UUID bookId) {
         BookFile file = bookFileRepository.findFirstByBookIdOrderByCreatedAtDesc(bookId).orElse(null);

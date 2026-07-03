@@ -1,7 +1,7 @@
 package com.readtrack.book.service;
 
-import com.readtrack.book.dto.BookResponse;
-import com.readtrack.book.dto.UserBookResponse;
+import com.readtrack.book.dto.response.BookResponse;
+import com.readtrack.book.dto.response.UserBookResponse;
 import com.readtrack.book.entity.Book;
 import com.readtrack.book.entity.UserBook;
 import org.springframework.stereotype.Component;
