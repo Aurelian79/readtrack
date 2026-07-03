@@ -128,29 +128,7 @@ public class BookService {
                         .build()));
     }
 
-    public BookResponse updateBookDetails(UUID bookId, BookRequest request) {
-        Book book = findOwnedBook(bookId);
-        String normalizedIsbn = normalizeProvidedIsbn(request.isbn());
 
-        if (normalizedIsbn != null) {
-            bookRepository.findByIsbn(normalizedIsbn)
-                    .filter(existing -> !existing.getId().equals(bookId))
-                    .ifPresent(existing -> {
-                        throw new IllegalArgumentException("ISBN already belongs to another book");
-                    });
-        }
-
-        book.setTitle(request.title().trim());
-        book.setAuthor(StringUtil.blankToNull(request.author()));
-        book.setGenre(StringUtil.blankToNull(request.genre()));
-        book.setDescription(StringUtil.blankToNull(request.description()));
-        book.setIsbn(normalizedIsbn);
-        book.setPageCount(request.pageCount());
-        book.setCoverImageUrl(StringUtil.blankToNull(request.coverImageUrl()));
-        book.setPublishedYear(request.publishedYear());
-        book.setLanguage(StringUtil.blankToNull(request.language()));
-        return bookMapper.toResponse(bookRepository.save(book));
-    }
 
 
     public Page<BookResponse> myLibrarySearch(String query, Pageable pageable) {
@@ -172,19 +150,6 @@ public class BookService {
 
     public BookResponse getOwnedBook(UUID bookId) {
         return bookMapper.toResponse(findOwnedBook(bookId));
-    }
-
-    public BookFile getOwnedFile(UUID bookId) {
-        findOwnedBook(bookId);
-        return bookFileRepository.findFirstByBookIdOrderByCreatedAtDesc(bookId)
-                .orElseThrow(() -> new ResourceNotFoundException("Book file not found"));
-    }
-
-    public List<UserBookResponse> myLibrary() {
-        User user = userService.currentUser();
-        return userBookRepository.findByUserIdWithBook(user.getId()).stream()
-                .map(bookMapper::toUserBookResponse)
-                .toList();
     }
 
     public UserBookResponse updateMyBook(UUID bookId, UserBookUpdateRequest request) {
@@ -214,6 +179,43 @@ public class BookService {
     public Book findBook(UUID bookId) {
         return bookRepository.findById(bookId)
                 .orElseThrow(() -> new ResourceNotFoundException("Book not found"));
+    }
+
+    public BookResponse updateBookDetails(UUID bookId, BookRequest request) {
+        Book book = findOwnedBook(bookId);
+        String normalizedIsbn = normalizeProvidedIsbn(request.isbn());
+
+        if (normalizedIsbn != null) {
+            bookRepository.findByIsbn(normalizedIsbn)
+                    .filter(existing -> !existing.getId().equals(bookId))
+                    .ifPresent(existing -> {
+                        throw new IllegalArgumentException("ISBN already belongs to another book");
+                    });
+        }
+
+        book.setTitle(request.title().trim());
+        book.setAuthor(StringUtil.blankToNull(request.author()));
+        book.setGenre(StringUtil.blankToNull(request.genre()));
+        book.setDescription(StringUtil.blankToNull(request.description()));
+        book.setIsbn(normalizedIsbn);
+        book.setPageCount(request.pageCount());
+        book.setCoverImageUrl(StringUtil.blankToNull(request.coverImageUrl()));
+        book.setPublishedYear(request.publishedYear());
+        book.setLanguage(StringUtil.blankToNull(request.language()));
+        return bookMapper.toResponse(bookRepository.save(book));
+    }
+
+    public BookFile getOwnedFile(UUID bookId) {
+        findOwnedBook(bookId);
+        return bookFileRepository.findFirstByBookIdOrderByCreatedAtDesc(bookId)
+                .orElseThrow(() -> new ResourceNotFoundException("Book file not found"));
+    }
+
+    public List<UserBookResponse> myLibrary() {
+        User user = userService.currentUser();
+        return userBookRepository.findByUserIdWithBook(user.getId()).stream()
+                .map(bookMapper::toUserBookResponse)
+                .toList();
     }
 
     public void deleteMyBook(UUID bookId) {

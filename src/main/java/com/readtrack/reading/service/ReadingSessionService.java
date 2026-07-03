@@ -1,11 +1,10 @@
 package com.readtrack.reading.service;
 
 import com.readtrack.book.entity.Book;
-import com.readtrack.book.service.BookMapper;
 import com.readtrack.book.service.BookService;
 import com.readtrack.reading.dto.CreateSessionRequest;
-import com.readtrack.reading.dto.QuickLogRequest;
 import com.readtrack.reading.dto.PageTurnRequest;
+import com.readtrack.reading.dto.QuickLogRequest;
 import com.readtrack.reading.dto.SessionActionResponse;
 import com.readtrack.reading.dto.SessionResponse;
 import com.readtrack.reading.dto.StartSessionRequest;
@@ -26,8 +25,6 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -35,19 +32,19 @@ import java.util.regex.Pattern;
 @Transactional
 public class ReadingSessionService {
 
-    private static final Pattern NUMBER = Pattern.compile("(\\d+)");
-    private static final int MAX_QUICKLOG_NUMBER = 100000;
-
     private final ReadingSessionRepository sessionRepository;
     private final BookService bookService;
-    private final BookMapper bookMapper;
     private final UserService userService;
     private final EntityManager entityManager;
+    private final ReadingSessionMapper readingSessionMapper;
+    private final QuickLogParser quickLogParser;
+    private final ReadingSessionUpdater readingSessionUpdater;
+    private final ReadingSessionValidator readingSessionValidator;
 
     public SessionActionResponse start(StartSessionRequest request) {
         User user = userService.currentUser();
         Book book = bookService.findOwnedBook(request.bookId());
-        validatePageNumber(request.pageNumber(), book);
+        readingSessionValidator.validatePageNumber(request.pageNumber(), book);
 
         LocalDateTime now = LocalDateTime.now();
 
@@ -71,7 +68,7 @@ public class ReadingSessionService {
             session.setPageEnd(request.pageNumber());
         }
 
-        return actionResponse(accrue(session, request.pageNumber(), now, true));
+        return saveAndMapAction(session, request.pageNumber(), now, true);
     }
 
     private ReadingSession createNewActiveSession(User user, Book book, Integer pageNumber, LocalDateTime now) {
@@ -92,30 +89,19 @@ public class ReadingSessionService {
                 .build());
     }
 
-    private void validatePageNumber(Integer pageNumber, Book book) {
-        if (pageNumber != null) {
-            if (pageNumber < 1) {
-                throw new IllegalArgumentException("Page number must be at least 1");
-            }
-            if (book.getPageCount() != null && pageNumber > book.getPageCount()) {
-                throw new IllegalArgumentException("Page number exceeds total pages in the book");
-            }
-        }
-    }
-
     public SessionActionResponse pageTurn(UUID sessionId, PageTurnRequest request) {
         ReadingSession session = currentSession(sessionId);
-        validatePageNumber(request.pageNumber(), session.getBook());
-        return actionResponse(accrue(session, request.pageNumber(), LocalDateTime.now(), false));
+        readingSessionValidator.validatePageNumber(request.pageNumber(), session.getBook());
+        return saveAndMapAction(session, request.pageNumber(), LocalDateTime.now(), false);
     }
 
     public SessionActionResponse pause(UUID sessionId, PageTurnRequest request) {
         ReadingSession session = currentSession(sessionId);
-        validatePageNumber(request.pageNumber(), session.getBook());
-        ReadingSession updated = accrue(session, request.pageNumber(), LocalDateTime.now(), false);
+        readingSessionValidator.validatePageNumber(request.pageNumber(), session.getBook());
+        ReadingSession updated = saveCurrentState(session, request.pageNumber(), LocalDateTime.now(), false);
         updated.setStatus(ReadingSessionStatus.PAUSED);
         updated.setEndedAt(LocalDateTime.now());
-        return actionResponse(updated);
+        return readingSessionMapper.toActionResponse(updated);
     }
 
     public SessionActionResponse resume(UUID sessionId, PageTurnRequest request) {
@@ -123,7 +109,7 @@ public class ReadingSessionService {
         if (session.getStatus() == ReadingSessionStatus.COMPLETED) {
             throw new IllegalArgumentException("Cannot resume a completed session");
         }
-        validatePageNumber(request.pageNumber(), session.getBook());
+        readingSessionValidator.validatePageNumber(request.pageNumber(), session.getBook());
         LocalDateTime now = LocalDateTime.now();
         if (request.pageNumber() != null) {
             session.setCurrentPage(request.pageNumber());
@@ -131,16 +117,16 @@ public class ReadingSessionService {
         }
         session.setStatus(ReadingSessionStatus.ACTIVE);
         session.setLastEventAt(now);
-        return actionResponse(sessionRepository.save(session));
+        return readingSessionMapper.toActionResponse(sessionRepository.save(session));
     }
 
     public SessionActionResponse close(UUID sessionId, PageTurnRequest request) {
         ReadingSession session = currentSession(sessionId);
-        validatePageNumber(request.pageNumber(), session.getBook());
-        ReadingSession updated = accrue(session, request.pageNumber(), LocalDateTime.now(), false);
+        readingSessionValidator.validatePageNumber(request.pageNumber(), session.getBook());
+        ReadingSession updated = saveCurrentState(session, request.pageNumber(), LocalDateTime.now(), false);
         updated.setStatus(ReadingSessionStatus.COMPLETED);
         updated.setEndedAt(LocalDateTime.now());
-        return actionResponse(updated);
+        return readingSessionMapper.toActionResponse(updated);
     }
 
     public SessionResponse create(CreateSessionRequest request) {
@@ -149,9 +135,7 @@ public class ReadingSessionService {
 
         Integer pageStart = request.pageStart();
         Integer pageEnd = request.pageEnd();
-        if (pageStart != null && pageEnd != null && pageEnd < pageStart) {
-            throw new IllegalArgumentException("pageEnd must be >= pageStart");
-        }
+        readingSessionValidator.validatePageRange(pageStart, pageEnd);
 
         LocalDateTime endedAt = request.endedAt() == null ? LocalDateTime.now() : request.endedAt();
         LocalDateTime startedAt = request.startedAt();
@@ -187,29 +171,18 @@ public class ReadingSessionService {
                 .source(request.source() == null ? ReadingSource.MANUAL : request.source())
                 .build());
 
-        return toResponse(session);
+        return readingSessionMapper.toResponse(session);
     }
 
     public SessionResponse quickLog(QuickLogRequest request) {
-        String text = request.text().toLowerCase();
-        int amount = firstNumber(text);
-        if (amount <= 0) {
-            throw new IllegalArgumentException("Quick log must include a positive number");
-        }
-        if (amount > MAX_QUICKLOG_NUMBER) {
-            throw new IllegalArgumentException("Quick log number is too large");
-        }
-
-        boolean minutes = text.contains("minute") || text.contains("min") || text.contains("hour");
-        int duration = text.contains("hour") ? amount * 60 : (minutes ? amount : 30);
-        int pages = minutes ? 0 : amount;
+        QuickLogParser.ParsedQuickLog quickLog = quickLogParser.parse(request.text());
 
         return create(new CreateSessionRequest(
                 request.bookId(),
-                LocalDateTime.now().minusMinutes(duration),
+                LocalDateTime.now().minusMinutes(quickLog.durationMinutes()),
                 LocalDateTime.now(),
-                duration,
-                pages,
+                quickLog.durationMinutes(),
+                quickLog.pagesRead(),
                 null,
                 null,
                 ReadingSource.MANUAL
@@ -219,31 +192,15 @@ public class ReadingSessionService {
     public List<SessionResponse> mySessions() {
         User user = userService.currentUser();
         return sessionRepository.findByUserIdOrderByStartedAtDesc(user.getId()).stream()
-                .map(this::toResponse)
+                .map(readingSessionMapper::toResponse)
                 .toList();
     }
 
     public List<SessionResponse> activeSessions() {
         User user = userService.currentUser();
         return sessionRepository.findByUserIdAndStatusOrderByStartedAtDesc(user.getId(), ReadingSessionStatus.ACTIVE).stream()
-                .map(this::toResponse)
+                .map(readingSessionMapper::toResponse)
                 .toList();
-    }
-
-    public SessionResponse toResponse(ReadingSession session) {
-        return new SessionResponse(
-                session.getId(),
-                bookMapper.toResponse(session.getBook()),
-                session.getStartedAt(),
-                session.getEndedAt(),
-                session.getDurationMinutes(),
-                session.getPagesRead(),
-                session.getPageStart(),
-                session.getPageEnd(),
-                session.getCurrentPage(),
-                session.getStatus(),
-                session.getSource()
-        );
     }
 
     private ReadingSession currentSession(UUID sessionId) {
@@ -253,47 +210,6 @@ public class ReadingSessionService {
         return entityManager.find(ReadingSession.class, session.getId(), LockModeType.PESSIMISTIC_WRITE);
     }
 
-    private ReadingSession accrue(ReadingSession session, Integer newPage, LocalDateTime now, boolean forceCurrentPage) {
-        if (session.getLastEventAt() != null && session.getStatus() == ReadingSessionStatus.ACTIVE) {
-            long seconds = Duration.between(session.getLastEventAt(), now).getSeconds();
-            if (seconds > 0) {
-                session.setActiveSeconds((session.getActiveSeconds() == null ? 0L : session.getActiveSeconds()) + seconds);
-                session.setDurationMinutes((int) Math.max(1L, Math.round(session.getActiveSeconds() / 60.0)));
-            }
-        } else if (session.getActiveSeconds() == null) {
-            session.setActiveSeconds(0L);
-        }
-
-        if (newPage != null) {
-            Integer current = session.getCurrentPage() == null ? newPage : session.getCurrentPage();
-            if (newPage > current) {
-                session.setPagesRead(session.getPagesRead() + (newPage - current));
-            }
-            if (session.getPageStart() == null) {
-                session.setPageStart(newPage);
-            }
-            session.setCurrentPage(newPage);
-            session.setPageEnd(newPage);
-        } else if (forceCurrentPage && session.getCurrentPage() == null) {
-            session.setCurrentPage(1);
-            session.setPageStart(1);
-            session.setPageEnd(1);
-        }
-
-        session.setLastEventAt(now);
-        return sessionRepository.save(session);
-    }
-
-    private SessionActionResponse actionResponse(ReadingSession session) {
-        return new SessionActionResponse(
-                session.getId(),
-                session.getStatus(),
-                session.getCurrentPage(),
-                session.getPagesRead(),
-                session.getDurationMinutes()
-        );
-    }
-
     private int pagesFromRange(Integer start, Integer end) {
         if (start == null || end == null) {
             return 0;
@@ -301,15 +217,12 @@ public class ReadingSessionService {
         return Math.max(0, end - start + 1);
     }
 
-    private int firstNumber(String text) {
-        Matcher matcher = NUMBER.matcher(text);
-        if (!matcher.find()) {
-            return 0;
-        }
-        try {
-            return Integer.parseInt(matcher.group(1));
-        } catch (NumberFormatException ex) {
-            return MAX_QUICKLOG_NUMBER + 1;
-        }
+    private ReadingSession saveCurrentState(ReadingSession session, Integer newPage, LocalDateTime now, boolean forceCurrentPage) {
+        readingSessionUpdater.accrue(session, newPage, now, forceCurrentPage);
+        return sessionRepository.save(session);
+    }
+
+    private SessionActionResponse saveAndMapAction(ReadingSession session, Integer newPage, LocalDateTime now, boolean forceCurrentPage) {
+        return readingSessionMapper.toActionResponse(saveCurrentState(session, newPage, now, forceCurrentPage));
     }
 }

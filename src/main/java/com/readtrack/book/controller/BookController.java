@@ -65,11 +65,14 @@ public class BookController {
         var bookFile = bookService.getOwnedFile(bookId);
         Path path = Path.of(bookFile.getStoragePath());
         Resource resource = new org.springframework.core.io.UrlResource(path.toUri());
+
         if (!resource.exists()) {
             throw new IllegalStateException("Stored file not found");
         }
+
         String safeFilename =  SAFE_FILENAME.matcher(bookFile.getOriginalFilename()).replaceAll("_");
         String encodedFilename = URLEncoder.encode(safeFilename, StandardCharsets.UTF_8).replace("+", "%20");
+
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + safeFilename + "\"; filename*=UTF-8''" + encodedFilename)
                 .contentType(MediaType.APPLICATION_PDF)
