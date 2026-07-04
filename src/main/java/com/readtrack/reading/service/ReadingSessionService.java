@@ -44,6 +44,7 @@ public class ReadingSessionService {
     public SessionActionResponse start(StartSessionRequest request) {
         User user = userService.currentUser();
         Book book = bookService.findOwnedBook(request.bookId());
+
         readingSessionValidator.validatePageNumber(request.pageNumber(), book);
 
         LocalDateTime now = LocalDateTime.now();
